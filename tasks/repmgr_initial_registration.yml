@@ -7,12 +7,15 @@
   become_user: postgres
   ansible.builtin.command: "{{ postgresql_bin_path }}/repmgr -f /etc/repmgr/{{ postgresql_version_major }}/repmgr.conf primary register"
   when: postgresql_ha_initial_role == "primary"
+# Cloning overwrites the data directory. Only do it on a node that was never part of a repmgr cluster.
 - name: Stop postgresql service before cloning
   become: true
   ansible.builtin.systemd:
     name: "{{ postgresql_daemon }}"
     state: stopped
-  when: postgresql_ha_initial_role == "standby"
+  when:
+    - postgresql_ha_initial_role == "standby"
+    - not repmgr_metadata.query_result[0].found
 - name: Clone to standby node
   # noqa no-changed-when
   become: true
@@ -20,13 +23,17 @@
   ansible.builtin.command: >-
     {{ postgresql_bin_path }}/repmgr -h {{ postgresql_repmgr_peer }} -U repmgr -d repmgr
      -f /etc/repmgr/{{ postgresql_version_major }}/repmgr.conf standby clone -F
-  when: postgresql_ha_initial_role == "standby"
+  when:
+    - postgresql_ha_initial_role == "standby"
+    - not repmgr_metadata.query_result[0].found
 - name: Start postgresql service after cloning
   become: true
   ansible.builtin.systemd:
     name: "{{ postgresql_daemon }}"
     state: started
-  when: postgresql_ha_initial_role == "standby"
+  when:
+    - postgresql_ha_initial_role == "standby"
+    - not repmgr_metadata.query_result[0].found
 - name: Register standby node with repmgr
   # noqa no-changed-when
   become: true

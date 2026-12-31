@@ -82,6 +82,13 @@ This role installs several aliases to simplify cluster management. The following
 | `ha-check`      | Run local health check script                                     |
 | `ha-alias-help` | Show all HA aliases with their descriptions                       |
 
+Initial Clone of the Standby
+----------------------------
+
+A host with `postgresql_ha_initial_role: standby` is cloned from its peer once, which overwrites its data directory. The role does this only if the `repmgr` database of the host has no table `repmgr.nodes`, i.e. the host was never part of a repmgr cluster. If that cannot be determined, the run stops.
+
+A node that already belongs to a cluster is never cloned again, whatever its current role is. To rebuild one, clone it by hand with `repmgr standby clone`.
+
 Custom Hooks
 ------------
 

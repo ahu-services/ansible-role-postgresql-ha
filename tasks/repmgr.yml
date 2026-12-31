@@ -81,6 +81,7 @@
     name: repmgr
     owner: repmgr
     state: present
+  register: repmgr_database
 
 - name: Deploy repmgr.conf configuration
   become: true
@@ -91,18 +92,36 @@
     mode: "0644"
   notify: Restart repmgr
 
-- name: Check if any node is already registered
-  community.postgresql.postgresql_query:
-    login_db: repmgr
-    query: "SELECT 1 FROM repmgr.nodes WHERE node_name = '{{ ansible_hostname }}'"
-  failed_when: false
-  check_mode: false
-  changed_when: false
-  register: repmgr_node_check
+- name: Register this node with repmgr if needed
+  # With --check on a new server the database does not exist yet, so there is nothing to query
+  when: not (ansible_check_mode and repmgr_database is changed)
+  block:
+    # These two checks decide whether a standby is cloned, which overwrites its data directory.
+    # They must fail loudly: an error here never means "new node".
+    - name: Check if repmgr metadata exists on this node
+      become: true
+      become_user: postgres
+      community.postgresql.postgresql_query:
+        login_db: repmgr
+        query: "SELECT to_regclass('repmgr.nodes') IS NOT NULL AS found"
+      check_mode: false
+      changed_when: false
+      register: repmgr_metadata
 
-- name: Initial node registration tasks
-  when: (repmgr_node_check.query_result | default([])) | length == 0
-  ansible.builtin.include_tasks: repmgr_initial_registration.yml
+    - name: Check if this node is already registered
+      become: true
+      become_user: postgres
+      community.postgresql.postgresql_query:
+        login_db: repmgr
+        query: "SELECT 1 FROM repmgr.nodes WHERE node_name = '{{ ansible_hostname }}'"
+      when: repmgr_metadata.query_result[0].found
+      check_mode: false
+      changed_when: false
+      register: repmgr_node_check
+
+    - name: Initial node registration tasks
+      when: (repmgr_node_check.query_result | default([])) | length == 0
+      ansible.builtin.include_tasks: repmgr_initial_registration.yml
 
 - name: Start repmgr service
   become: true
